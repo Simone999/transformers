@@ -983,7 +983,13 @@ class Gemma3nTextScaledWordEmbedding(nn.Embedding):
     This module overrides nn.Embeddings' forward by multiplying with embeddings scale.
     """
 
-    def __init__(self, num_embeddings: int, embedding_dim: int, padding_idx: int, embed_scale: float = 1.0):
+    def __init__(
+        self,
+        num_embeddings: int,
+        embedding_dim: int,
+        padding_idx: int,
+        embed_scale: float = 1.0,
+    ):
         super().__init__(num_embeddings, embedding_dim, padding_idx)
         self.register_buffer("embed_scale", torch.tensor(embed_scale), persistent=False)
 
@@ -1516,7 +1522,10 @@ class Gemma3nTextModel(Gemma3nPreTrainedModel):
 
         # Gemma3n downcasts the below to bfloat16, causing sqrt(3072)=55.4256 to become 55.5. See https://github.com/huggingface/transformers/pull/29402
         self.embed_tokens = Gemma3nTextScaledWordEmbedding(
-            config.vocab_size, config.hidden_size, self.padding_idx, embed_scale=self.config.hidden_size**0.5
+            config.vocab_size,
+            config.hidden_size,
+            self.padding_idx,
+            embed_scale=self.config.hidden_size**0.5,
         )
         self.layers = nn.ModuleList(
             [Gemma3nTextDecoderLayer(config, layer_idx) for layer_idx in range(config.num_hidden_layers)]
@@ -2369,10 +2378,12 @@ class Gemma3nForConditionalGeneration(Gemma3nPreTrainedModel, GenerationMixin):
             **kwargs,
         )
 
-        # If we're in cached decoding stage, multimodal inputs should be None because input ids do not contain special
-        # tokens anymore. Otherwise multimodal inputs should be passed to model.
+        # If we're in cached decoding stage, multimodal inputs should be passed only if input ids contains special image token.
         # NOTE: use_cache=False always needs pixel_values, input_features, and input_features_mask
-        if cache_position[0] == 0:
+        # The second condition allows cached prefixes + later images
+        if cache_position[0] == 0 or (
+            (image_token_id := getattr(self.config, "image_token_id", None)) and (input_ids == image_token_id).any()
+        ):
             model_inputs["pixel_values"] = pixel_values
             model_inputs["input_features"] = input_features
             model_inputs["input_features_mask"] = input_features_mask

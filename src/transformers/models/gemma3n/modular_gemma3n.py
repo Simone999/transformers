@@ -2657,10 +2657,12 @@ class Gemma3nForConditionalGeneration(PaliGemmaForConditionalGeneration):
             **kwargs,
         )
 
-        # If we're in cached decoding stage, multimodal inputs should be None because input ids do not contain special
-        # tokens anymore. Otherwise multimodal inputs should be passed to model.
+        # If we're in cached decoding stage, multimodal inputs should be passed only if input ids contains special image token.
         # NOTE: use_cache=False always needs pixel_values, input_features, and input_features_mask
-        if cache_position[0] == 0:
+        # The second condition allows cached prefixes + later images
+        if cache_position[0] == 0 or (
+            (image_token_id := getattr(self.config, "image_token_id", None)) and (input_ids == image_token_id).any()
+        ):
             model_inputs["pixel_values"] = pixel_values
             model_inputs["input_features"] = input_features
             model_inputs["input_features_mask"] = input_features_mask

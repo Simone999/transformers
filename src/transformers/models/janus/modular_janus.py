@@ -1081,9 +1081,12 @@ class JanusForConditionalGeneration(JanusPreTrainedModel, GenerationMixin):
             **kwargs,
         )
 
-        # If we're in cached decoding stage, pixel values should be None because input ids do not contain special image token anymore
-        # Otherwise we need pixel values to be passed to model
-        if cache_position[0] == 0:
+        # If we're in cached decoding stage, pixel values should be passed only if input ids contains special image token.
+        # NOTE: use_cache=False needs pixel_values always
+        # The second condition allows cached prefixes + later images
+        if cache_position[0] == 0 or (
+            (image_token_id := getattr(self.config, "image_token_id", None)) and (input_ids == image_token_id).any()
+        ):
             model_inputs["pixel_values"] = pixel_values
 
         return model_inputs

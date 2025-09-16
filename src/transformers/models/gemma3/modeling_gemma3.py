@@ -99,7 +99,13 @@ class Gemma3TextScaledWordEmbedding(nn.Embedding):
     This module overrides nn.Embeddings' forward by multiplying with embeddings scale.
     """
 
-    def __init__(self, num_embeddings: int, embedding_dim: int, padding_idx: int, embed_scale: float = 1.0):
+    def __init__(
+        self,
+        num_embeddings: int,
+        embedding_dim: int,
+        padding_idx: int,
+        embed_scale: float = 1.0,
+    ):
         super().__init__(num_embeddings, embedding_dim, padding_idx)
         self.register_buffer("embed_scale", torch.tensor(embed_scale), persistent=False)
 
@@ -436,7 +442,9 @@ class Gemma3PreTrainedModel(PreTrainedModel):
             module.mm_input_projection_weight.data.zero_()
 
 
-def _bidirectional_window_overlay(sliding_window: int) -> Callable[[int, int, int, int], bool]:
+def _bidirectional_window_overlay(
+    sliding_window: int,
+) -> Callable[[int, int, int, int], bool]:
     """
     Enables a bidirectional mask within the sliding window.
     """
@@ -460,7 +468,10 @@ class Gemma3TextModel(Gemma3PreTrainedModel):
 
         # Gemma3 downcasts the below to bfloat16, causing sqrt(3072)=55.4256 to become 55.5. See https://github.com/huggingface/transformers/pull/29402
         self.embed_tokens = Gemma3TextScaledWordEmbedding(
-            config.vocab_size, config.hidden_size, self.padding_idx, embed_scale=self.config.hidden_size**0.5
+            config.vocab_size,
+            config.hidden_size,
+            self.padding_idx,
+            embed_scale=self.config.hidden_size**0.5,
         )
         self.layers = nn.ModuleList(
             [Gemma3DecoderLayer(config, layer_idx) for layer_idx in range(config.num_hidden_layers)]
@@ -897,7 +908,9 @@ class Gemma3Model(Gemma3PreTrainedModel):
         if cache_position is None:
             past_seen_tokens = past_key_values.get_seq_length() if past_key_values is not None else 0
             cache_position = torch.arange(
-                past_seen_tokens, past_seen_tokens + inputs_embeds.shape[1], device=inputs_embeds.device
+                past_seen_tokens,
+                past_seen_tokens + inputs_embeds.shape[1],
+                device=inputs_embeds.device,
             )
 
         # Merge text and images
@@ -929,10 +942,14 @@ class Gemma3Model(Gemma3PreTrainedModel):
                 new_image_start = is_image & ~nn.functional.pad(is_image, (1, 0), value=0)[:, :-1]
                 image_group_ids = torch.cumsum(new_image_start.int(), dim=1) - 1
                 image_group_ids = torch.where(
-                    is_image, image_group_ids, torch.full_like(token_type_ids, -1, device=is_image.device)
+                    is_image,
+                    image_group_ids,
+                    torch.full_like(token_type_ids, -1, device=is_image.device),
                 )
                 mask_kwargs["or_mask_function"] = token_type_ids_mask_function(
-                    token_type_ids.to(cache_position.device), image_group_ids, self.config.mm_tokens_per_image
+                    token_type_ids.to(cache_position.device),
+                    image_group_ids,
+                    self.config.mm_tokens_per_image,
                 )
 
             # Create the masks
@@ -1170,9 +1187,12 @@ class Gemma3ForConditionalGeneration(Gemma3PreTrainedModel, GenerationMixin):
             **kwargs,
         )
 
-        # If we're in cached decoding stage, pixel values should be None because input ids do not contain special image token anymore
-        # Otherwise we need pixel values to be passed to model. NOTE: use_cache=False needs pixel_values always
-        if cache_position[0] == 0:
+        # If we're in cached decoding stage, pixel values should be passed only if input ids contains special image token.
+        # NOTE: use_cache=False needs pixel_values always
+        # The second condition allows cached prefixes + later images
+        if cache_position[0] == 0 or (
+            (image_token_id := getattr(self.config, "image_token_id", None)) and (input_ids == image_token_id).any()
+        ):
             model_inputs["pixel_values"] = pixel_values
 
         return model_inputs
@@ -1208,7 +1228,9 @@ class Gemma3ForConditionalGeneration(Gemma3PreTrainedModel, GenerationMixin):
             image_group_ids = torch.cumsum(new_image_start.int(), dim=1) - 1
             image_group_ids = torch.where(is_image, image_group_ids, torch.full_like(token_type_ids, -1))
             mask_kwargs["or_mask_function"] = token_type_ids_mask_function(
-                token_type_ids.to(cache_position.device), image_group_ids, config.mm_tokens_per_image
+                token_type_ids.to(cache_position.device),
+                image_group_ids,
+                config.mm_tokens_per_image,
             )
 
         return create_masks_for_generate(**mask_kwargs)
@@ -1297,7 +1319,12 @@ class Gemma3ForSequenceClassification(Gemma3PreTrainedModel):
 
         loss = None
         if labels is not None:
-            loss = self.loss_function(logits=logits, labels=labels, pooled_logits=pooled_logits, config=self.config)
+            loss = self.loss_function(
+                logits=logits,
+                labels=labels,
+                pooled_logits=pooled_logits,
+                config=self.config,
+            )
 
         return SequenceClassifierOutputWithPast(
             loss=loss,

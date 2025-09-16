@@ -905,12 +905,21 @@ class LlavaNextVideoForConditionalGeneration(LlavaNextVideoPreTrainedModel, Gene
             **kwargs,
         )
 
-        # If we're in cached decoding stage, pixel values should be None because input ids do not contain special image token anymore
-        # Otherwise we need pixel values to be passed to model
         if cache_position[0] == 0:
             model_inputs["pixel_values"] = pixel_values
             model_inputs["pixel_values_videos"] = pixel_values_videos
             model_inputs["image_sizes"] = image_sizes
+        else:
+            # If we're in cached decoding stage, pixel values should be passed only if input ids contains special tokens.
+            if (image_token_id := getattr(self.config, "image_token_id", None)) and (
+                input_ids == image_token_id
+            ).any():
+                model_inputs["pixel_values"] = pixel_values
+                model_inputs["image_sizes"] = image_sizes
+            if (video_token_id := getattr(self.config, "video_token_id", None)) and (
+                input_ids == video_token_id
+            ).any():
+                model_inputs["pixel_values_videos"] = pixel_values_videos
 
         return model_inputs
 
